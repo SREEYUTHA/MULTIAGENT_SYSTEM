@@ -2,18 +2,31 @@
 import json
 
 from backend_agent import propose_backend
+from technology_stack_planner import plan_technology_stack
 
 
 idea = (
-    "Build a chicken shop inventory management system "
-    "to manage chicken, fish, prawns, stock quantities, "
-    "purchase prices, selling prices, and stock transactions."
+    "Build a personal task management application. "
+    "Users can create tasks with a title, description, "
+    "priority, and due date. They can view all tasks, "
+    "update task details, mark tasks as completed, "
+    "delete tasks, and filter tasks by completion status."
 )
 
-print("Requesting backend design from Groq...")
+print("Generating technology stack plan...")
 
 try:
-    proposal = propose_backend(idea)
+    plan = plan_technology_stack(idea)
+    technology_plan = plan.model_dump()
+
+    print("\nTechnology plan generated successfully.")
+
+    print("\nRequesting backend design...")
+
+    proposal = propose_backend(
+        idea,
+        technology_plan
+    )
 
     print("\n=== BACKEND AGENT PROPOSAL ===")
     print(json.dumps(proposal, indent=2))

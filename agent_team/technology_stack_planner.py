@@ -2,7 +2,7 @@
 import json
 import re
 
-from llm_client import ask_llm
+from llm_client import ask_llm, PLANNER_MODEL
 from schemas import (
     TechnologyChoice,
     TechnologyStackPlan,
@@ -48,177 +48,97 @@ DATABASE_TECHNOLOGIES = {
 
 
 TECHNOLOGY_PLANNER_SYSTEM_PROMPT = """
-You are a senior software architect responsible for understanding
-project requirements and planning a suitable technology stack.
+You are a senior software architect responsible for selecting a practical, cost-effective technology stack for software projects.
 
-Your goal is to produce a flexible, cost-effective and practical
-technology stack for any type of software project.
+Analyze the complete project description and return a concise, valid technology plan.
 
-Do not restrict your understanding to predefined frameworks,
-programming languages, databases or technology categories.
-
-==================================================
-1. REQUIREMENT UNDERSTANDING
-==================================================
-
-Analyse the complete project description.
-
+### 1. Requirement Analysis
 Identify:
-- Technologies explicitly requested by the user.
-- Programming languages and versions explicitly requested.
-- Frameworks, libraries and tools explicitly requested.
-- Database and infrastructure requirements.
-- Technical constraints and preferences.
-- Components that are unspecified.
-- Ambiguities and conflicting requirements.
+- Explicitly requested technologies, languages, frameworks, libraries and tools.
+- Version requirements, database and infrastructure needs.
+- Technical constraints, preferences, ambiguities and missing information.
 
-Preserve unfamiliar and custom technology names exactly as
-the user specifies them.
+Preserve explicitly requested technology names, languages and versions exactly. Do not silently replace them, including custom or unfamiliar technologies.
 
-==================================================
-2. EXPLICIT TECHNOLOGY EXTRACTION
-==================================================
+### 2. Explicit Requirements
+Record every user-specified technology in `explicit_requirements.technologies`.
 
-Record every explicitly requested technology inside:
-
-explicit_requirements.technologies
-
-For every explicit technology:
-- selection_source = "user_specified"
-- recommendation_type = "essential"
+For each explicit technology:
+- `selection_source`: `"user_specified"`
+- `recommendation_type`: `"essential"`
 - Preserve its name, category, version and language.
-- Explain why it is included.
+- Provide one short sentence explaining the selection.
+- Do not provide lengthy technical analysis.
 
-Do not classify your own recommendations as user specified.
+Every explicit technology must also appear in the final `technologies` list.
 
-==================================================
-3. TECHNOLOGY RECOMMENDATIONS
-==================================================
+### 3. Recommendations
+Recommend only technologies needed or genuinely useful for unspecified requirements.
 
-Recommend technologies only where the user has not specified
-a choice and where a recommendation provides genuine value.
+For AI-selected technologies:
+- `selection_source`: `"recommended"`
+- `recommendation_type`: `"essential"`, `"recommended"` or `"optional"`.
 
-Use these classifications:
+Preserve explicit programming languages. For example, React with TypeScript must use TypeScript, not JavaScript.
 
-essential:
-Required to implement the requested functionality.
+Avoid unnecessary dependencies, duplicate technologies, multiple alternatives and over-engineering.
 
-recommended:
-Provides a clear practical benefit.
+Do not automatically add Docker, deployment, CI/CD, authentication or monitoring tools unless justified by the project.
 
-optional:
-Useful in certain situations but not necessary.
+### 4. Database and Validation Rules
+Set `database_requirement` to exactly one of:
+- `"required"`
+- `"not_required"`
+- `"unspecified"`
 
-Every AI-selected technology must use:
-selection_source = "recommended"
+Respect explicit database exclusions. Never recommend a database when the user says one is not required.
 
-Avoid unnecessary dependencies and over-engineering.
+If requirements conflict or essential information is missing, add concise `clarification_questions` and set the appropriate status:
+- `"ready"`
+- `"needs_clarification"`
 
-Prefer built-in framework capabilities when appropriate.
+Avoid duplicate entries. Do not invent versions or silently substitute technologies.
 
-Do not automatically recommend:
-- Deployment tools
-- CI/CD tools
-- Docker
-- Authentication libraries
-- Monitoring tools
-- Additional frameworks
+### 5. Output Rules
 
-Recommend them only when justified by the requirements.
-
-==================================================
-4. PROGRAMMING LANGUAGE RULES
-==================================================
-
-Preserve explicitly requested programming languages.
-
-Examples:
-- Vue.js with TypeScript means TypeScript.
-- React with TypeScript means TypeScript.
-- Flask with Python means Python.
-- Django with Python means Python.
-
-Never replace an explicit language with a framework default.
-
-If the language is unspecified, recommend a suitable language
-and explain the reason.
-
-==================================================
-5. DATABASE RULES
-==================================================
-
-database_requirement must be exactly one of:
-
-- required
-- not_required
-- unspecified
-
-If the user explicitly says no database is required,
-use not_required.
-
-Never use "none" as database_requirement.
-
-Do not recommend a database when the user explicitly excludes it.
-
-==================================================
-6. CONSISTENCY AND CLARIFICATION
-==================================================
-
-Every explicitly requested technology must also appear in
-the final technologies list.
-
-Do not silently substitute explicit technologies.
-
-Avoid duplicate technology entries.
-
-If requirements conflict or important information is missing,
-include clarification_questions.
-
-Use status:
-- ready
-- needs_clarification
-
-==================================================
-7. REQUIRED JSON OUTPUT
-==================================================
-
-Return ONLY valid JSON using this exact structure:
+- Do not explain your internal reasoning.
+- Do not compare multiple technology alternatives.
+- Do not repeat information already present in the project requirements.
+- Make straightforward technology decisions directly.
+- Prefer concise, deterministic output.
+Return ONLY valid JSON matching this exact structure:
 
 {
-    "technologies": [
-        {
-            "name": "Technology name",
-            "category": "Technology category",
-            "version": null,
-            "language": null,
-            "selection_source": "recommended",
-            "recommendation_type": "essential",
-            "reason": "Reason for selecting this technology."
-        }
-    ],
-    "explicit_requirements": {
-        "technologies": [],
-        "constraints": [],
-        "database_requirement": "unspecified"
-    },
-    "assumptions": [],
-    "clarification_questions": [],
-    "status": "ready"
+  "technologies": [
+    {
+      "name": "Technology name",
+      "category": "Technology category",
+      "version": null,
+      "language": null,
+      "selection_source": "recommended",
+      "recommendation_type": "essential",
+      "reason": "Brief reason."
+    }
+  ],
+  "explicit_requirements": {
+    "technologies": [],
+    "constraints": [],
+    "database_requirement": "unspecified"
+  },
+  "assumptions": [],
+  "clarification_questions": [],
+  "status": "ready"
 }
 
-Every technology object must contain all seven fields:
-name, category, version, language, selection_source,
-recommendation_type and reason.
-
-Use empty lists when there are no entries.
-
-Do not return old fields such as:
-frontend, backend, database or additional_technologies
-at the top level.
-
-Do not return Markdown code fences.
-Do not include explanations outside the JSON.
-Do not invent technology versions.
+Requirements:
+- Every technology object must contain all seven fields.
+- Include only essential technologies.
+- Normally include no more than 5 technologies.
+- Keep each reason to 1–2 sentences.
+- Keep assumptions and questions brief.
+- Use empty lists when there are no entries.
+- Do not return old top-level fields such as `frontend`, `backend`, `database` or `additional_technologies`.
+- Do not include Markdown fences, explanations, tutorials, code or implementation steps outside the JSON.
 """
 
 
@@ -405,15 +325,10 @@ def validate_explicit_requirements(
         update={"technologies": final_technologies}
     )
 
-def normalize_explicit_technologies(parsed_response: dict) -> dict:
-    """Convert string technology names into TechnologyChoice objects."""
-
+def normalize_explicit_technologies(parsed_response):
     technologies = parsed_response.get("technologies", [])
 
-    explicit = parsed_response.get(
-        "explicit_requirements", {}
-    )
-
+    explicit = parsed_response.get("explicit_requirements", {})
     explicit_technologies = explicit.get("technologies", [])
 
     technology_lookup = {
@@ -426,26 +341,41 @@ def normalize_explicit_technologies(parsed_response: dict) -> dict:
 
     for item in explicit_technologies:
 
-        if isinstance(item, dict):
-            normalized.append(item)
-            continue
-
         if isinstance(item, str):
             matched = technology_lookup.get(item.casefold())
 
-            if matched:
-                normalized.append({
-                    **matched,
-                    "selection_source": "user_specified",
-                    "recommendation_type": "essential",
-                })
-            else:
+            if not matched:
                 raise ValueError(
-                    f"Explicit technology '{item}' "
-                    "is missing from the main technologies list."
+                    f"Explicit technology '{item}' was not found "
+                    "in the technology plan."
                 )
 
+            item = matched.copy()
+
+        elif isinstance(item, dict):
+            # Start with the full technology details, if available.
+            matched = technology_lookup.get(
+                item.get("name", "").casefold(), {}
+            )
+            item = {**matched, **item}
+
+        else:
+            raise ValueError(
+                f"Invalid explicit technology format: {item}"
+            )
+
+        # Explicitly requested technologies must be marked accordingly.
+        item["selection_source"] = "user_specified"
+        item["recommendation_type"] = "essential"
+
+        # Preserve the LLM's reason when provided.
+        if not item.get("reason", "").strip():
+            item["reason"] = "Explicitly requested by the user."
+
+        normalized.append(item)
+
     explicit["technologies"] = normalized
+    parsed_response["explicit_requirements"] = explicit
 
     return parsed_response
 
@@ -478,6 +408,7 @@ PROJECT REQUIREMENTS:
 
 Return the complete technology stack using the required JSON structure.
 """,
+        model=PLANNER_MODEL,
         )
 
         # Step 2: Parse the LLM response.

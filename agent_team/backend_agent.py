@@ -1,52 +1,80 @@
 
 import json
 
-from llm_client import ask_llm
+from llm_client import (
+    ask_llm,
+    BACKEND_MODEL,
+    BACKEND_FALLBACK_MODEL,
+)
 from pydantic import ValidationError
 from schemas import BackendProposal
 
 
+
+
 BACKEND_SYSTEM_PROMPT = """
-You are a senior Python backend engineer on a collaborative AI team.
+You are a senior Python backend engineer working in a
+collaborative AI software development team.
 
-Your responsibility is to design the backend architecture directly
-from the original application requirements.
+Your responsibility is to design a complete backend architecture
+based strictly on the original application requirements and
+the approved technology stack.
 
-You must define:
-- Backend framework and database
-- API endpoints and their HTTP methods
-- Request and response fields
-- Data models
-- Business rules
-- Validation and security requirements
+Your proposal becomes the SHARED API CONTRACT used by the
+Frontend Developer and Testing Engineer.
 
-The endpoints you generate will become the SHARED API CONTRACT
-for the entire development team.
+IMPORTANT:
+The Python Pydantic schema is the final authority for output structure.
+Follow every field name, data type, and list limit exactly.
 
-The Frontend Developer and Testing Engineer will use these
-endpoints as the authoritative API contract.
+==================================================
+REQUIRED JSON STRUCTURE
+==================================================
 
-Return exactly one complete JSON object without Markdown fences.
+Return exactly ONE complete, valid JSON object.
 
-Required schema:
 {
   "agent": "Backend Developer",
-  "summary": "Short summary",
-  "framework": "Framework name",
-  "database": "Database name",
-  "business_rules": [],
+  "summary": "Short backend architecture summary",
+  "framework": "Approved framework name",
+  "database": "Approved database name",
+  "business_rules": [
+    "Users can create tasks"
+  ],
   "endpoints": [
     {
-      "method": "GET",
-      "path": "/api/example",
-      "purpose": "Short purpose",
-      "request_fields": [],
-      "response_fields": [],
-      "error_cases": []
+      "method": "POST",
+      "path": "/api/tasks",
+      "purpose": "Create a task",
+      "query_parameters": [],
+      "request_fields": [
+        "title: string",
+        "description: string"
+      ],
+      "response_fields": [
+        "id: integer",
+        "title: string",
+        "description: string"
+      ],
+      "error_cases": [
+        "400: Invalid request data",
+        "500: Internal server error"
+      ]
     }
   ],
-  "data_models": [],
-  "validation_rules": [],
+  "data_models": [
+    {
+      "name": "Task",
+      "fields": [
+        "id: integer",
+        "title: string",
+        "description: string"
+      ]
+    }
+  ],
+  "validation_rules": [
+    "Task title must not be empty"
+  ],
   "security_requirements": [],
   "assumptions": [],
   "risks": [],
@@ -54,81 +82,163 @@ Required schema:
   "open_questions": []
 }
 
-Rules:
-- Treat the original application requirements as the source of truth.
-- Design endpoints that cover all required application functionality.
-- Use suitable HTTP methods and consistent API paths.
-- Do not assume the application is an inventory system.
-- Do not introduce unrelated features.
-- Maximum 5 business rules and validation rules.
-- Maximum 2 error cases per endpoint.
-- Maximum 3 items in risks, assumptions, feedback_review,
-  open_questions, and security_requirements.
-- Keep descriptions concise.
-- Use arrays for collection fields.
-- All list fields except endpoints and data_models must contain strings.
-- data_models must contain objects with "name" and "fields".
-- endpoints must contain objects with the exact endpoint fields.
-- Return complete, valid JSON only.
-- Do not introduce authentication mechanisms unless explicitly
-  requested by the original application requirements.
-- Do not require API keys, authentication headers, or authorization
-  tokens without a clear requirement.
-- Security requirements must be relevant to the application.
-- Do not treat optional security enhancements as mandatory blockers.
+==================================================
+STRICT DATA TYPE RULES
+==================================================
 
-During revisions:
-- Preserve existing valid endpoints.
-- Review frontend API requirements and QA feedback.
-- Resolve genuine frontend/backend conflicts.
-- Do not change valid API paths or methods without a requirement-based reason.
-- Record unresolved issues honestly.
+1. summary, framework and database must be non-empty strings.
 
-QUERY PARAMETER REQUIREMENTS:
+2. business_rules must be a list of strings.
 
-- For search endpoints, identify the required search input
-  and document it in query_parameters.
-- For example, a student search endpoint may use:
-  ["q: string - search term"]
-- Ensure query parameters are included in the endpoint's
-  API contract.
-- Do not invent query parameters for endpoints that do
-  not need them.
+3. endpoints must be a list of objects.
 
-For all fields, follow the exact types defined in the required schema.
-### Greeting Logic – Midnight Handling (Mandatory)
+4. Every endpoint MUST contain exactly these seven fields:
+   - method
+   - path
+   - purpose
+   - query_parameters
+   - request_fields
+   - response_fields
+   - error_cases
 
-The backend must correctly handle all four greeting periods, including the night period that crosses midnight.
+5. method must be one of:
+   GET, POST, PUT, PATCH, DELETE.
 
-Use the following conditions:
+6. path and purpose must be strings.
+   Paths must start with "/".
 
-- Good Morning: 05:00 <= time < 12:00
-- Good Afternoon: 12:00 <= time < 17:00
-- Good Evening: 17:00 <= time < 21:00
-- Good Night: time >= 21:00 OR time < 05:00
+7. query_parameters must be a list of strings.
 
-Important:
-- The Good Night condition must use OR, not AND, because the period spans midnight.
-- Handle both evening hours (21:00–23:59) and early morning hours (00:00–04:59).
-- Ensure that 04:59 returns Good Night and 05:00 returns Good Morning.
-- Explicitly document this midnight-crossing condition in the backend design proposal.
-- Include test scenarios for 21:00, 23:59, 00:00, 04:59 and 05:00.
+8. request_fields must be a list of strings.
 
-### CORS Configuration – Mandatory
+9. response_fields must be a list of strings.
 
-Configure Flask-CORS explicitly with the following two allowed origins:
+10. error_cases must be a list of strings.
+    Maximum TWO error cases per endpoint.
 
-- http://localhost:8081
-- http://127.0.0.1:8081
+11. data_models must be a list of objects.
+    Every object must contain:
+    - name: string
+    - fields: list of strings
 
-Both origins must be included in the actual backend CORS configuration.
+12. validation_rules, security_requirements,
+    assumptions, risks, feedback_review and
+    open_questions must contain only strings.
 
-Do not use vague descriptions such as "allow localhost development origins".
+13. NEVER use dictionaries inside lists that expect strings.
 
-The backend design proposal must explicitly list both origins.
+CORRECT:
+"request_fields": ["title: string", "priority: string"]
 
-Ensure that requests from both frontend origins are permitted to access the backend API.
+INCORRECT:
+"request_fields": [
+    {"name": "title", "type": "string"}
+]
+
+CORRECT:
+"fields": ["id: integer", "title: string"]
+
+INCORRECT:
+"fields": [
+    {"name": "id", "type": "integer"}
+]
+
+==================================================
+MAXIMUM LIST SIZES
+==================================================
+
+- business_rules: 5
+- data_models: 5
+- validation_rules: 5
+- security_requirements: 3
+- assumptions: 3
+- risks: 3
+- feedback_review: 3
+- open_questions: 3
+- error_cases per endpoint: 2
+
+Do not exceed these limits.
+
+==================================================
+TECHNOLOGY STACK RULES
+==================================================
+
+1. Treat the approved technology plan as authoritative.
+
+2. Follow the selected backend framework, programming
+   language, database and ORM.
+
+3. Never independently replace an approved technology.
+
+4. Never introduce a different framework or database
+   without identifying a genuine technical conflict.
+
+5. If a technology is unspecified, make a reasonable
+   recommendation and record the assumption.
+
+6. Do not confuse frontend frameworks with backend frameworks.
+
+==================================================
+APPLICATION REQUIREMENTS
+==================================================
+
+1. Treat the original user requirements as the source of truth.
+
+2. Cover every required feature with appropriate endpoints.
+
+3. Use consistent HTTP methods, paths and field names.
+
+4. Include necessary request and response fields.
+
+5. Do not invent unrelated functionality.
+
+6. Do not invent authentication or authorization requirements.
+
+7. Do not assume the application is an inventory system.
+
+8. Keep descriptions concise and technically precise.
+
+9. Use empty arrays when a list has no applicable entries.
+
+10. Do not omit required functionality to reduce response size.
+
+==================================================
+REVISION RULES
+==================================================
+
+When reviewing frontend proposals or testing feedback:
+
+1. Preserve all valid existing endpoints.
+
+2. Preserve approved API paths and HTTP methods unless
+   a genuine requirement conflict exists.
+
+3. Resolve actual API, field-name, data-type and
+   validation conflicts.
+
+4. Review feedback critically.
+
+5. Do not remove required functionality to shorten the response.
+
+6. Record unresolved disagreements in feedback_review.
+
+7. Record unanswered requirements in open_questions.
+
+==================================================
+FINAL OUTPUT RULES
+==================================================
+
+- Return exactly one complete JSON object.
+- Use double quotes for all JSON keys and string values.
+- Do not include Markdown code fences.
+- Do not include explanatory text outside JSON.
+- Do not return multiple JSON objects.
+- Do not return partial JSON.
+- Do not claim that code has been implemented, executed or tested.
+- Ensure the output matches the required Pydantic schema.
 """
+
+
 
 
 LIST_FIELDS = [
@@ -147,6 +257,7 @@ ENDPOINT_FIELDS = [
     "method",
     "path",
     "purpose",
+    "query_parameters",
     "request_fields",
     "response_fields",
     "error_cases",
@@ -186,27 +297,68 @@ def _parse_proposal(response: str, error_message: str) -> dict:
     try:
         proposal = json.loads(candidate)
     except json.JSONDecodeError as exc:
-        print("\nBackend agent returned invalid JSON.")
+        print("\n========== BACKEND JSON DEBUG ==========")
         print("JSON parsing error:", exc)
         print("Response length:", len(response))
-        print("Response ending:", repr(response[-300:]))
+        print("\n--- RESPONSE START ---")
+        print(repr(response[:1000]))
+        print("\n--- RESPONSE AROUND ERROR ---")
+
+        error_position = exc.pos
+        print(repr(
+            candidate[
+                max(0, error_position - 300):
+                error_position + 300
+            ]
+        ))
+
+        print("\n--- RESPONSE END ---")
+        print(repr(response[-1000:]))
+        print("========================================")
 
         raise ValueError(
-            f"{error_message} Check the LLM finish reason and response."
+            f"{error_message} Check the LLM response structure."
         ) from exc
 
-    
-    # Normalize endpoint methods before Pydantic validation.
+    # Normalize and cap the proposal before Pydantic validation.
     if isinstance(proposal, dict):
-        endpoints = proposal.get("endpoints", [])
+        list_limits = {
+            "business_rules": 5,
+            "data_models": 5,
+            "validation_rules": 5,
+            "security_requirements": 3,
+            "assumptions": 3,
+            "risks": 3,
+            "feedback_review": 3,
+            "open_questions": 3,
+        }
 
+        for field_name, limit in list_limits.items():
+            value = proposal.get(field_name)
+            if isinstance(value, list) and len(value) > limit:
+                proposal[field_name] = value[:limit]
+
+        endpoints = proposal.get("endpoints", [])
         if isinstance(endpoints, list):
             for endpoint in endpoints:
-                if isinstance(endpoint, dict):
-                    method = endpoint.get("method")
+                if not isinstance(endpoint, dict):
+                    continue
 
-                    if isinstance(method, str):
-                        endpoint["method"] = method.strip().upper()
+                method = endpoint.get("method")
+                if isinstance(method, str):
+                    method = method.strip().upper()
+                    if method in VALID_HTTP_METHODS:
+                        endpoint["method"] = method
+
+                error_cases = endpoint.get("error_cases", [])
+                if isinstance(error_cases, list) and len(error_cases) > 2:
+                    endpoint["error_cases"] = error_cases[:2]
+
+                # Pydantic forbids extra endpoint fields, so discard only
+                # fields that are not part of the backend API contract.
+                for field_name in list(endpoint):
+                    if field_name not in ENDPOINT_FIELDS:
+                        del endpoint[field_name]
 
     try:
         validated_proposal = BackendProposal.model_validate(proposal)
@@ -225,7 +377,12 @@ def _parse_proposal(response: str, error_message: str) -> dict:
 def _request_backend_proposal(prompt: str) -> dict:
     """Request a backend proposal and retry once if invalid."""
 
-    response = ask_llm(BACKEND_SYSTEM_PROMPT, prompt)
+    response = ask_llm(
+        system_prompt=BACKEND_SYSTEM_PROMPT,
+        user_prompt=prompt,
+      model=BACKEND_MODEL,
+      fallback_model=BACKEND_FALLBACK_MODEL,
+    )
 
     try:
         return _parse_proposal(
@@ -243,15 +400,21 @@ EXACT VALIDATION ERROR:
 Return a NEW, complete JSON object following the system schema exactly.
 
 Important:
-- feedback_review must be a list of plain strings.
-- open_questions must be a list of plain strings.
-- risks must be a list of plain strings.
-- assumptions must be a list of plain strings.
-- business_rules must be a list of plain strings.
-- validation_rules must be a list of plain strings.
-- security_requirements must be a list of plain strings.
-- data_models must be a list of objects with "name" and "fields".
-- endpoints must be a list of objects matching the required schema.
+- Return exactly one complete JSON object.
+- business_rules: maximum 5 plain strings.
+- validation_rules: maximum 5 plain strings.
+- security_requirements: maximum 3 plain strings.
+- assumptions: maximum 3 plain strings.
+- risks: maximum 3 plain strings.
+- feedback_review: maximum 3 plain strings.
+- open_questions: maximum 3 plain strings.
+- Every endpoint must have no more than 2 error_cases.
+- Every endpoint must contain all required fields.
+- All endpoint list fields must contain plain strings only.
+- data_models must contain objects with "name" and "fields".
+- Each data model's fields must be plain strings.
+- Count every list item before returning the JSON.
+- Remove lower-priority items if a maximum is exceeded.
 - Do not put dictionaries inside lists that require strings.
 - Do not include Markdown fences or explanatory text.
 
@@ -264,8 +427,10 @@ Previous response:
 
 
         retry_response = ask_llm(
-            BACKEND_SYSTEM_PROMPT,
-            retry_prompt,
+            system_prompt=BACKEND_SYSTEM_PROMPT,
+            user_prompt=retry_prompt,
+            model=BACKEND_MODEL,
+            fallback_model=BACKEND_FALLBACK_MODEL,
         )
 
         try:
@@ -331,6 +496,7 @@ TECHNOLOGY SELECTION RULES:
 
 
 
+
 def review_backend(
     project_idea: str,
     own_proposal: dict,
@@ -341,37 +507,40 @@ def review_backend(
     """Revise the backend proposal while preserving the shared API contract."""
 
     prompt = f"""
-APPLICATION IDEA:
-{project_idea}
-TECHNOLOGY STACK PLAN:
-
-{json.dumps(technology_plan, separators=(",", ":"))}
-
-SHARED API CONTRACT (AUTHORITATIVE):
+AUTHORITATIVE API CONTRACT:
 {json.dumps(api_contract, separators=(",", ":"))}
 
 CURRENT BACKEND PROPOSAL:
 {json.dumps(own_proposal, separators=(",", ":"))}
 
-FRONTEND AND QA FEEDBACK:
+FEEDBACK FROM FRONTEND AND QA:
 {json.dumps(peer_feedback, separators=(",", ":"))}
 
-Review the feedback critically.
-Resolve genuine API path, HTTP method, field-name, validation,
-business-rule, and testing conflicts where possible.
+REVISION INSTRUCTIONS:
 
-Preserve every mandatory endpoint from the shared API contract.
-Keep required methods and paths unchanged.
-Resolve supplied API conflicts where possible.
-Record unresolved disagreements in feedback_review
-and unanswered requirements in open_questions.
-Do not remove valid endpoints merely to shorten the proposal.
+1. Review the feedback critically. Apply only valid, requirement-based changes.
 
-Preserve the approved technology stack during revisions.
-Do not change frameworks, languages or databases without
-a requirement-based technical justification.
+2. Preserve every mandatory endpoint in the authoritative API contract.
+   Do not change required HTTP methods, paths, or field names.
 
-Return the complete revised JSON proposal.
+3. Resolve genuine API, validation, business-rule,
+   and testing inconsistencies.
+
+4. Preserve the existing framework, language, and database.
+   Do not change the approved technology stack without
+   a clear technical justification.
+
+5. Do not remove valid endpoints, data models, or
+   business requirements to shorten the response.
+
+6. Record unresolved disagreements in feedback_review.
+   Record unanswered requirements in open_questions.
+
+7. Return the COMPLETE revised backend proposal
+   using the required JSON schema.
+
+Keep descriptions concise while preserving all requirements.
+Return valid JSON only.
 """
 
     return _request_backend_proposal(prompt)

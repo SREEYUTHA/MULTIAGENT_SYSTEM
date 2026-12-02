@@ -126,25 +126,84 @@ api_contract = {
     "requirements": [
         {
             "method": "GET",
-            "path": "/api/students",
-            "purpose": "List all students",
+            "path": "/api/hello",
+            "purpose": "Return a time-based greeting for the supplied name.",
+            "query_parameters": [
+                "name: string (required)",
+                "time: string (required, HH:mm format)"
+            ],
+            "request_fields": [],
+            "response_fields": [
+                "message: string"
+            ],
+            "error_cases": [
+                "HTTP 400: Missing or invalid name.",
+                "HTTP 400: Missing or invalid time."
+            ]
         }
     ]
 }
 
-print("1. Asking Frontend Agent for its proposal...")
-frontend = propose_frontend(project_idea, api_contract)
+technology_plan = {
+    "technologies": [
+        {
+            "name": "Flask",
+            "category": "backend_framework",
+            "version": None,
+            "language": "Python",
+            "selection_source": "user_specified",
+            "recommendation_type": "essential",
+            "reason": "Explicitly requested by the user."
+        },
+        {
+            "name": "React",
+            "category": "frontend_framework",
+            "version": None,
+            "language": "TypeScript",
+            "selection_source": "user_specified",
+            "recommendation_type": "essential",
+            "reason": "Explicitly requested by the user."
+        }
+    ]
+}
 
-print("\n2. Asking Backend Agent for its proposal...")
-backend = propose_backend(project_idea)
 
-print("\n3. Asking Testing Agent to review both proposals...")
-testing = propose_testing(
-    project_idea,
-    frontend,
-    backend,
-    api_contract,
-)
+def main():
+    print("1. Asking Frontend Agent for its proposal...")
 
-print("\n========== TESTING AGENT PROPOSAL ==========")
-print(testing)
+    frontend = propose_frontend(
+        project_idea,
+        api_contract,
+        technology_plan
+    )
+
+    print("\n2. Asking Backend Agent for its proposal...")
+
+    backend = propose_backend(
+        project_idea,
+        technology_plan
+    )
+
+    print("\n3. Asking Testing Agent to review both proposals...")
+
+    testing = propose_testing(
+        project_idea,
+        frontend,
+        backend,
+        api_contract,
+        technology_plan
+    )
+
+
+    print("\n========== FRONTEND PROPOSAL ==========")
+    print(frontend)
+
+    print("\n========== BACKEND PROPOSAL ==========")
+    print(backend)
+
+    print("\n========== TESTING AGENT PROPOSAL ==========")
+    print(testing)
+
+
+if __name__ == "__main__":
+    main()
