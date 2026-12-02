@@ -1,11 +1,16 @@
 
 import os
-import re
 import time
-import threading
 
 from dotenv import load_dotenv
-from groq import Groq, RateLimitError
+from openai import (
+    OpenAI,
+    RateLimitError,
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    APIStatusError,
+)
 
 
 # --------------------------------------------------
@@ -18,20 +23,30 @@ PROJECT_ROOT = os.path.dirname(
 
 load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 
-API_KEY = os.getenv("GROQ_API_KEY")
-
-AGENT_MODEL = os.getenv(
-    "GROQ_AGENT_MODEL",
-    os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+BASE_URL = os.getenv(
+    "OMNIROUTE_BASE_URL",
+    "http://localhost:20128/v1"
 )
 
-CODEGEN_MODEL = os.getenv(
-    "GROQ_CODEGEN_MODEL",
-    AGENT_MODEL
+API_KEY = os.getenv("OMNIROUTE_API_KEY")
+
+OLLAMA_BASE_URL = os.getenv(
+    "OLLAMA_BASE_URL",
+    "http://localhost:11434/v1"
+)
+
+OLLAMA_API_KEY = os.getenv(
+    "OLLAMA_API_KEY",
+    "ollama"
+)
+
+OLLAMA_MODEL = os.getenv(
+    "OLLAMA_MODEL",
+    "qwen2.5-coder:7b"
 )
 
 
-def get_token_limit(env_name: str, default: str) -> int:
+def get_positive_integer(env_name: str, default: str) -> int:
     try:
         value = int(os.getenv(env_name, default))
     except ValueError as exc:
@@ -47,38 +62,112 @@ def get_token_limit(env_name: str, default: str) -> int:
     return value
 
 
-AGENT_MAX_COMPLETION_TOKENS = get_token_limit(
-    "GROQ_AGENT_MAX_COMPLETION_TOKENS",
-    "5000"
+# --------------------------------------------------
+# 2. MODEL ROUTES
+# --------------------------------------------------
+
+FRONTEND_MODEL = os.getenv(
+    "FRONTEND_MODEL",
+    "gemini-frontend"
+).strip()
+
+BACKEND_MODEL = os.getenv(
+    "BACKEND_MODEL",
+    "groq-backend"
+).strip()
+
+TESTING_MODEL = os.getenv(
+    "TESTING_MODEL",
+    "gemini-testing"
+).strip()
+
+PLANNER_MODEL = os.getenv(
+    "PLANNER_MODEL",
+    "openai-planner"
+).strip()
+
+CODEGEN_MODEL = os.getenv(
+    "CODEGEN_MODEL",
+    "gemini-codegen"
+).strip()
+
+
+# --------------------------------------------------
+# 3. FALLBACK ROUTES
+# --------------------------------------------------
+
+AGENT_FALLBACK_MODEL = os.getenv(
+    "AGENT_FALLBACK_MODEL",
+    "ai-fallback"
+).strip()
+
+# Optional independent fallback overrides.
+FRONTEND_FALLBACK_MODEL = os.getenv(
+    "FRONTEND_FALLBACK_MODEL",
+    AGENT_FALLBACK_MODEL
+).strip()
+
+BACKEND_FALLBACK_MODEL = os.getenv(
+    "BACKEND_FALLBACK_MODEL",
+    AGENT_FALLBACK_MODEL
+).strip()
+
+TESTING_FALLBACK_MODEL = os.getenv(
+    "TESTING_FALLBACK_MODEL",
+    AGENT_FALLBACK_MODEL
+).strip()
+
+
+# --------------------------------------------------
+# 4. TOKEN LIMITS AND RETRIES
+# --------------------------------------------------
+
+AGENT_MAX_COMPLETION_TOKENS = get_positive_integer(
+    "AGENT_MAX_COMPLETION_TOKENS",
+    "15000"
 )
 
-CODEGEN_MAX_COMPLETION_TOKENS = get_token_limit(
-    "GROQ_CODEGEN_MAX_COMPLETION_TOKENS",
-    "800"
+CODEGEN_MAX_COMPLETION_TOKENS = get_positive_integer(
+    "CODEGEN_MAX_COMPLETION_TOKENS",
+    "8000"
 )
 
-MIN_REQUEST_INTERVAL = float(
-    os.getenv("GROQ_MIN_REQUEST_INTERVAL", "2")
-)
-
-MAX_RETRIES = get_token_limit(
-    "GROQ_MAX_RETRIES",
-    "3"
+MAX_RETRIES = get_positive_integer(
+    "MAX_RETRIES",
+    "2"
 )
 
 
 if not API_KEY:
-    raise RuntimeError("GROQ_API_KEY is missing from .env.")
-
-
-client = Groq(
-    api_key=API_KEY,
-    max_retries=0,
-)
+    raise RuntimeError(
+        "OMNIROUTE_API_KEY is missing from .env."
+    )
 
 
 # --------------------------------------------------
-# 2. LLM ERRORS
+# 5. OMNIROUTE CLIENT
+# --------------------------------------------------
+
+client = OpenAI(
+    api_key=API_KEY,
+    base_url=BASE_URL,
+    max_retries=0,
+    timeout=120.0,
+)
+
+# --------------------------------------------------
+# 6. OLLAMA LOCAL CLIENT
+# --------------------------------------------------
+
+ollama_client = OpenAI(
+    api_key=OLLAMA_API_KEY,
+    base_url=OLLAMA_BASE_URL,
+    max_retries=0,
+    timeout=300.0,
+)
+
+# --------------------------------------------------
+# 7. LLM ERRORS
 # --------------------------------------------------
 
 class LLMResponseError(RuntimeError):
@@ -86,207 +175,197 @@ class LLMResponseError(RuntimeError):
 
 
 # --------------------------------------------------
-# 3. REQUEST PACING
-# --------------------------------------------------
-
-_request_lock = threading.Lock()
-_last_request_time = 0.0
-
-
-def wait_for_request_slot():
-    """
-    Space requests to avoid bursts.
-
-    This controls request frequency, not token quotas.
-    """
-
-    global _last_request_time
-
-    with _request_lock:
-
-        now = time.monotonic()
-
-        elapsed = now - _last_request_time
-
-        wait_time = MIN_REQUEST_INTERVAL - elapsed
-
-        if wait_time > 0:
-            print(
-                f"Request pacing: waiting "
-                f"{wait_time:.1f} seconds..."
-            )
-            time.sleep(wait_time)
-
-        _last_request_time = time.monotonic()
-
-
-# --------------------------------------------------
-# 4. RATE LIMIT RETRY HANDLING
+# 7. RETRY DELAY
 # --------------------------------------------------
 
 def get_retry_delay(error, attempt: int) -> float:
-    """
-    Extract a retry delay from Groq response headers.
-
-    Falls back to exponential backoff.
-    """
+    """Determine retry delay using Retry-After when available."""
 
     response = getattr(error, "response", None)
 
     if response is not None:
-        headers = response.headers
-
-        retry_after = headers.get("retry-after")
+        retry_after = response.headers.get("retry-after")
 
         if retry_after:
             try:
                 return max(1.0, float(retry_after))
-            except ValueError:
+            except (ValueError, TypeError):
                 pass
-
-        reset_tokens = headers.get(
-            "x-ratelimit-reset-tokens"
-        )
-
-        if reset_tokens:
-            match = re.fullmatch(
-                r"(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?",
-                reset_tokens.strip()
-            )
-
-            if match:
-                minutes = float(match.group(1) or 0)
-                seconds = float(match.group(2) or 0)
-
-                delay = minutes * 60 + seconds
-
-                if delay > 0:
-                    return delay
 
     return min(2 ** attempt, 30)
 
 
-# --------------------------------------------------
-# 5. CENTRALIZED LLM REQUEST
-# --------------------------------------------------
+def request_with_retries(
+    messages: list,
+    model: str,
+    max_completion_tokens: int,
+):
+    """Send a request through the correct provider with retries."""
 
-def ask_llm(
-    system_prompt: str,
-    user_prompt: str,
-    model: str = AGENT_MODEL,
-    max_completion_tokens: int = AGENT_MAX_COMPLETION_TOKENS,
-) -> str:
-    """
-    Send a request to Groq with centralized
-    request pacing and temporary rate-limit retries.
-    """
-
-    messages = [
-        {
-            "role": "system",
-            "content": system_prompt,
-        },
-        {
-            "role": "user",
-            "content": user_prompt,
-        },
-    ]
+    if model in ("ollama-backend", "ollama-codegen"):
+        selected_client = ollama_client
+        actual_model = OLLAMA_MODEL
+        provider = "Ollama"
+    else:
+        selected_client = client
+        actual_model = model
+        provider = "OmniRoute"
 
     for attempt in range(MAX_RETRIES + 1):
-
-        wait_for_request_slot()
-
         try:
+            print(f"Provider: {provider}")
 
-            response = client.chat.completions.create(
-                model=model,
+            return selected_client.chat.completions.create(
+                model=actual_model,
                 messages=messages,
                 temperature=0.2,
                 max_completion_tokens=max_completion_tokens,
             )
 
-            break
-
-        except RateLimitError as exc:
+        except (
+            RateLimitError,
+            APIConnectionError,
+            APITimeoutError,
+            InternalServerError,
+        ) as exc:
 
             if attempt >= MAX_RETRIES:
                 raise LLMResponseError(
-                    f"{model} exceeded its Groq rate limit "
-                    f"after {MAX_RETRIES} retries. "
-                    "Check the model's available quota."
+                    f"{model} failed after {MAX_RETRIES} retries: {exc}"
                 ) from exc
 
             delay = get_retry_delay(exc, attempt)
 
             print(
-                f"\nGroq rate limit reached for {model}."
+                f"\nTemporary error from {model}: "
+                f"{type(exc).__name__}"
             )
-            print(
-                f"Retrying in {delay:.1f} seconds "
-                f"(attempt {attempt + 1}/{MAX_RETRIES})..."
-            )
-
+            print(f"Retrying in {delay:.1f} seconds...")
             time.sleep(delay)
 
-    if not response.choices:
-        raise LLMResponseError(
-            f"{model} returned no response choices."
-        )
+        except APIStatusError as exc:
+            print(f"{provider} HTTP Status: {exc.status_code}")
+            print(f"{provider} Error Body: {exc.response.text}")
 
-    choice = response.choices[0]
+            raise LLMResponseError(
+                f"{model} failed with HTTP {exc.status_code}."
+            ) from exc
 
-    content = choice.message.content or ""
-    finish_reason = choice.finish_reason
-
-    print(f"\nLLM model: {model}")
-    print(f"LLM finish reason: {finish_reason}")
-
-    if response.usage:
-
-        print(
-            "LLM token usage:",
-            f"prompt={response.usage.prompt_tokens},",
-            f"completion={response.usage.completion_tokens},",
-            f"total={response.usage.total_tokens}",
-        )
-
-    if finish_reason == "length":
-        raise LLMResponseError(
-            f"{model} reached its completion-token limit "
-            f"({max_completion_tokens}). "
-            "The response is incomplete. "
-            "Reduce the generation task size."
-        )
-
-    if not content.strip():
-        raise LLMResponseError(
-            f"{model} returned an empty response."
-        )
-
-    return content.strip()
+    raise LLMResponseError(
+        f"{model} did not return a response."
+    )
 
 
 # --------------------------------------------------
-# 6. CONFIGURATION CHECK
+# 8. CENTRALIZED LLM REQUEST
+# --------------------------------------------------
+
+def ask_llm(
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    fallback_model: str = "",
+    max_completion_tokens: int = AGENT_MAX_COMPLETION_TOKENS,
+) -> str:
+    """Call the selected model and use its configured fallback."""
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    if not fallback_model and model in (
+        "ollama-backend",
+        "ollama-codegen",
+    ):
+        fallback_model = AGENT_FALLBACK_MODEL
+
+    models_to_try = [model]
+
+    if fallback_model and fallback_model != model:
+        models_to_try.append(fallback_model)
+
+    for index, current_model in enumerate(models_to_try):
+
+        print(f"\nTrying model route: {current_model}")
+
+        try:
+            response = request_with_retries(
+                messages=messages,
+                model=current_model,
+                max_completion_tokens=max_completion_tokens,
+            )
+
+        except LLMResponseError:
+            if index + 1 < len(models_to_try):
+                print("Primary route failed. Switching to fallback.")
+                continue
+            raise
+
+        if not response.choices:
+            raise LLMResponseError(
+                f"{current_model} returned no response choices."
+            )
+
+        choice = response.choices[0]
+        content = choice.message.content or ""
+        finish_reason = choice.finish_reason
+
+        print(f"Finish reason: {finish_reason}")
+
+        if response.usage:
+            print("Token usage:", response.usage)
+
+        if finish_reason == "length":
+            if index + 1 < len(models_to_try):
+                print(
+                    f"{current_model} was truncated. "
+                    f"Switching to {models_to_try[index + 1]}."
+                )
+                continue
+
+            raise LLMResponseError(
+                f"{current_model} reached its completion-token limit."
+            )
+
+        if finish_reason != "stop" or not content.strip():
+            raise LLMResponseError(
+                f"{current_model} returned an incomplete or empty response."
+            )
+
+        print(f"Successful model route: {current_model}")
+
+        return content.strip()
+
+    raise LLMResponseError(
+        "All configured model routes failed."
+    )
+
+
+# --------------------------------------------------
+# 9. CONFIGURATION CHECK
 # --------------------------------------------------
 
 if __name__ == "__main__":
 
-    print("Developer Model:", AGENT_MODEL)
-    print(
-        "Developer Token Limit:",
-        AGENT_MAX_COMPLETION_TOKENS
-    )
+    print("LLM Gateway: OmniRoute")
+    print("Base URL:", BASE_URL)
 
-    print("Code Generation Model:", CODEGEN_MODEL)
-    print(
-        "Code Generation Token Limit:",
-        CODEGEN_MAX_COMPLETION_TOKENS
-    )
+    print("\n--- AGENT MODELS ---")
+    print("Frontend:", FRONTEND_MODEL)
+    print("Backend:", BACKEND_MODEL)
+    print("Testing:", TESTING_MODEL)
 
-    print(
-        "Minimum Request Interval:",
-        MIN_REQUEST_INTERVAL
-    )
+    print("\n--- FALLBACK MODELS ---")
+    print("Frontend:", FRONTEND_FALLBACK_MODEL)
+    print("Backend:", BACKEND_FALLBACK_MODEL)
+    print("Testing:", TESTING_FALLBACK_MODEL)
 
+    print("\n--- OTHER MODELS ---")
+    print("Planner:", PLANNER_MODEL)
+    print("Code Generator:", CODEGEN_MODEL)
+
+    print("\n--- TOKEN LIMITS ---")
+    print("Agent:", AGENT_MAX_COMPLETION_TOKENS)
+    print("Code Generator:", CODEGEN_MAX_COMPLETION_TOKENS)
     print("Maximum Retries:", MAX_RETRIES)

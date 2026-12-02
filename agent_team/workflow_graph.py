@@ -130,6 +130,8 @@ def proposal_phase(state: TeamState) -> dict:
     )
 
     # Step 4: Testing Agent reviews both proposals and the contract.
+    print("\n[Testing Agent] Starting initial QA review...")
+
     testing = propose_testing(
         idea,
         frontend,
@@ -137,6 +139,8 @@ def proposal_phase(state: TeamState) -> dict:
         api_contract,
         state["technology_plan"],
     )
+
+    print("\n[Testing Agent] Initial QA review completed.")
     return {
         "api_contract": api_contract,
         "backend": backend,

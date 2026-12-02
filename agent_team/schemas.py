@@ -158,7 +158,15 @@ class BackendProposal(APIBase):
 
 class TestScenario(APIBase):
     name: str = Field(min_length=1)
-    type: str = Field(min_length=1)
+
+    type: Literal[
+        "functional",
+        "integration",
+        "validation",
+        "security",
+        "edge_case"
+    ]
+
     steps: list[str] = Field(min_length=1)
     expected_result: str = Field(min_length=1)
 
@@ -204,11 +212,34 @@ class GeneratedFile(APIBase):
 
         return value
 
+# class FileManifestItem(APIBase):
+#     """Describes one file required by the application."""
+
+#     path: str = Field(min_length=1)
+#     purpose: str = Field(min_length=1)
+
 class FileManifestItem(APIBase):
     """Describes one file required by the application."""
 
     path: str = Field(min_length=1)
     purpose: str = Field(min_length=1)
+
+    @field_validator("path")
+    @classmethod
+    def validate_file_path(cls, value: str) -> str:
+        path = PurePosixPath(value)
+
+        if (
+            path.is_absolute()
+            or "\\" in value
+            or ".." in path.parts
+            or ":" in value
+            or not path.parts
+        ):
+            raise ValueError("Unsafe manifest file path.")
+
+        return value
+
 
 
 class FileManifest(APIBase):

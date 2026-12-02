@@ -1,7 +1,11 @@
 
 import json
 
-from llm_client import ask_llm
+from llm_client import (
+    ask_llm,
+    FRONTEND_MODEL,
+    FRONTEND_FALLBACK_MODEL,
+)
 
 from schemas import FrontendProposal
 from pydantic import ValidationError
@@ -117,37 +121,6 @@ QUERY PARAMETER CONSISTENCY:
   query_parameters array only when it is part of the
   approved API contract.
 - Do not add, remove, or rename query parameters.
-
-### API Requirements – Mandatory
-
-For every API endpoint used by the frontend, document all seven API contract fields:
-
-- method
-- path
-- purpose
-- query_parameters
-- request_fields
-- response_fields
-- error_cases
-
-For `GET /api/hello`, you MUST document:
-
-- method: GET
-- path: /api/hello
-- purpose: Retrieve a time-based greeting for the supplied user name.
-- query_parameters:
-  - name: string - required, non-empty
-  - time: string - required, HH:mm 24-hour format
-- request_fields: []
-- response_fields:
-  - message: string
-- error_cases:
-  - HTTP 400: Missing or empty name.
-  - HTTP 400: Missing or invalid time.
-
-Do not omit query_parameters, even when the endpoint uses GET.
-
-The frontend API documentation must match the shared API contract exactly. Do not invent, rename, or omit parameters.
 """
 
 
@@ -163,9 +136,44 @@ LIST_FIELDS = [
     "feedback_review",
     "open_questions",
 ]
+def _validate_api_contract(
+    frontend_apis: list,
+    backend_contract: dict,
+) -> None:
+    """Ensure frontend APIs exactly match the shared backend contract."""
+
+    backend_apis = backend_contract.get("requirements", [])
+
+    if len(frontend_apis) != len(backend_apis):
+        raise ValueError(
+            "Frontend API count does not match the backend contract."
+        )
+
+    fields = [
+        "method",
+        "path",
+        "purpose",
+        "query_parameters",
+        "request_fields",
+        "response_fields",
+        "error_cases",
+    ]
+
+    for index, (frontend_api, backend_api) in enumerate(
+        zip(frontend_apis, backend_apis)
+    ):
+        for field in fields:
+            if frontend_api.get(field) != backend_api.get(field):
+                raise ValueError(
+                    f"API contract mismatch at endpoint {index + 1}: "
+                    f"field '{field}' differs."
+                )
 
 
-def _parse_frontend_json(response: str) -> dict:
+def _parse_frontend_json(
+    response: str,
+    api_contract: dict,
+) -> dict:
     """Parse and validate a frontend proposal."""
 
     response = response.strip()
@@ -203,14 +211,26 @@ def _parse_frontend_json(response: str) -> dict:
             "Frontend agent returned malformed or incomplete JSON."
         ) from exc
 
-   
-    
+
+    # Validate the response structure.
+    if not isinstance(proposal, dict):
+        raise ValueError("Frontend response must be a JSON object.")
+
+    frontend_apis = proposal.get("api_requirements", [])
+
+    if not isinstance(frontend_apis, list):
+        raise ValueError("api_requirements must be a list.")
+
+
     # Normalize API methods before Pydantic validates them.
     for requirement in proposal.get("api_requirements", []):
         if isinstance(requirement, dict):
             method = requirement.get("method")
             if isinstance(method, str):
                 requirement["method"] = method.strip().upper()
+
+    # Compare frontend APIs with the shared backend contract.
+    _validate_api_contract(frontend_apis, api_contract)
 
     try:
         validated_proposal = FrontendProposal.model_validate(proposal)
@@ -226,13 +246,21 @@ def _parse_frontend_json(response: str) -> dict:
 
 
 
-def _request_frontend_proposal(prompt: str) -> dict:
+def _request_frontend_proposal(
+    prompt: str,
+    api_contract: dict,
+) -> dict:
     """Request a proposal and retry once if parsing or validation fails."""
 
-    response = ask_llm(FRONTEND_SYSTEM_PROMPT, prompt)
+    response = ask_llm(
+        system_prompt=FRONTEND_SYSTEM_PROMPT,
+        user_prompt=prompt,
+        model=FRONTEND_MODEL,
+        fallback_model=FRONTEND_FALLBACK_MODEL,
+    )
 
     try:
-        return _parse_frontend_json(response)
+        return _parse_frontend_json(response, api_contract)
     except ValueError:
         print("\nRetrying Frontend Agent once because its response was invalid.")
 
@@ -250,12 +278,14 @@ Previous response:
 """
 
         retry_response = ask_llm(
-            FRONTEND_SYSTEM_PROMPT,
-            retry_prompt,
+            system_prompt=FRONTEND_SYSTEM_PROMPT,
+            user_prompt=retry_prompt,
+            model=FRONTEND_MODEL,
+            fallback_model=FRONTEND_FALLBACK_MODEL,
         )
 
         try:
-            return _parse_frontend_json(retry_response)
+            return _parse_frontend_json(retry_response, api_contract)
         except ValueError as retry_error:
             raise ValueError(
                 "Frontend Agent failed to return valid JSON after one retry."
@@ -315,7 +345,7 @@ TECHNOLOGY RULES:
 Return a concise, complete JSON proposal.
 """
 
-    return _request_frontend_proposal(prompt)
+    return _request_frontend_proposal(prompt, api_contract)
 
 
 def review_frontend(
@@ -359,4 +389,4 @@ without a requirement-based technical justification.
 """
 
 
-    return _request_frontend_proposal(prompt)
+    return _request_frontend_proposal(prompt, api_contract)

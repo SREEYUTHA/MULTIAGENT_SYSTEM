@@ -29,35 +29,55 @@ def create_project_folder(project_name: str) -> Path:
 
 # write_project_files() — writes generated code and documentation into it.
 
+
 def write_project_files(project_name: str, files: dict) -> Path:
     """
-    Save generated source files and documentation.
+    Validate and save generated source files and documentation.
     Never executes generated code.
     """
+
+    import shutil
 
     if not isinstance(files, dict) or not files:
         raise ValueError("Files must be a non-empty dictionary.")
 
+    # Validate every file before creating the project directory.
+    validated_files = {}
+
+    for relative_path, content in files.items():
+
+        if not isinstance(relative_path, str) or not relative_path.strip():
+            raise ValueError("File path must be a non-empty string.")
+
+        if not isinstance(content, str):
+            raise TypeError("File content must be a string.")
+
+        if "\\" in relative_path or ":" in relative_path:
+            raise ValueError(f"Unsafe file path: {relative_path}")
+
+        relative_path_obj = Path(relative_path)
+
+        if (
+            relative_path_obj.is_absolute()
+            or relative_path_obj.drive
+            or ".." in relative_path_obj.parts
+            or not relative_path_obj.parts
+        ):
+            raise ValueError(f"Unsafe file path: {relative_path}")
+
+        validated_files[relative_path_obj] = content
+
+    # README.md must exist at the project root.
+    if Path("README.md") not in validated_files:
+        raise ValueError(
+            "Generated project is missing mandatory README.md."
+        )
+
+    # Create the directory only after all validation succeeds.
     project_path = create_project_folder(project_name)
 
     try:
-        for relative_path, content in files.items():
-
-            if not isinstance(relative_path, str) or not relative_path.strip():
-                raise ValueError("File path must be a non-empty string.")
-
-            if not isinstance(content, str):
-                raise TypeError("File content must be a string.")
-
-            relative_path = Path(relative_path)
-
-            if (
-                relative_path.is_absolute()
-                or relative_path.drive
-                or ".." in relative_path.parts
-                or not relative_path.parts
-            ):
-                raise ValueError(f"Unsafe file path: {relative_path}")
+        for relative_path, content in validated_files.items():
 
             file_path = project_path / relative_path
 
@@ -67,6 +87,5 @@ def write_project_files(project_name: str, files: dict) -> Path:
         return project_path
 
     except Exception:
-        import shutil
         shutil.rmtree(project_path)
         raise

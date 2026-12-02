@@ -81,6 +81,8 @@ Rules:
 - Maximum 3 test scenarios.
 - Maximum 3 items in every other list.
 - Each test scenario must contain all required fields.
+- The "type" field must use only one of these values:
+  "functional", "integration", "validation", "security", "edge_case".
 - Use empty arrays when there are no findings.
 - Keep descriptions concise.
 - Maximum 5 items in requirements_review.
@@ -94,17 +96,17 @@ requirements or approved architecture.
 
 
 
-LIST_FIELDS = [
-    "requirements_review",
-    "frontend_backend_conflicts",
-    "test_scenarios",
-    "validation_checks",
-    "security_checks",
-    "risks",
-    "feedback_review",
-    "open_questions",
-    "blockers",
-]
+# LIST_FIELDS = [
+#     "requirements_review",
+#     "frontend_backend_conflicts",
+#     "test_scenarios",
+#     "validation_checks",
+#     "security_checks",
+#     "risks",
+#     "feedback_review",
+#     "open_questions",
+#     "blockers",
+# ]
 
 
 def _parse_json(response: str) -> dict:

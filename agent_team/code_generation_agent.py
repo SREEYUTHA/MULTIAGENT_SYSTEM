@@ -3,11 +3,7 @@ import json
 import re
 import time
 
-from llm_client import (
-    ask_llm,
-    CODEGEN_MODEL,
-    CODEGEN_MAX_COMPLETION_TOKENS,
-)
+from llm_client import ask_llm, CODEGEN_MODEL, CODEGEN_MAX_COMPLETION_TOKENS
 from schemas import (
     CodeGenerationOutput,
     FileManifest,
@@ -176,16 +172,17 @@ Do not generate source code yet.
     paths = [item.path for item in manifest.files]
 
     if len(paths) != len(set(paths)):
-        raise ValueError(
-            "File manifest contains duplicate paths."
-        )
+        raise ValueError("File manifest contains duplicate paths.")
 
+    if "README.md" not in paths:
+        raise ValueError("File manifest is missing the mandatory README.md.")
     print("\nGenerated file manifest:")
 
     for item in manifest.files:
         print(f"- {item.path}: {item.purpose}")
 
     return manifest
+
 
 
 
@@ -198,12 +195,14 @@ def _generate_single_file(
     backend_proposal,
     testing_proposal,
     technology_plan,
-    existing_paths,
+    manifest_files,
+    existing_files,
 ):
-    """Generate one source file from the approved manifest."""
+    """Generate one source file using the complete project context."""
 
     system_prompt = """
-You are a senior software developer.
+You are a senior software developer responsible for generating
+consistent, complete, and maintainable application source code.
 
 Generate exactly ONE complete application source file.
 
@@ -212,7 +211,15 @@ Rules:
 - Follow the approved frontend and backend architecture.
 - Implement the specified file purpose.
 - Use the exact approved API contract.
-- Keep imports and framework usage consistent.
+- Follow the approved technology stack exactly.
+- Use the complete project manifest to understand the overall structure.
+- Use previously generated file contents to maintain consistency.
+- Match actual component names, props, exports, function signatures,
+  types, interfaces, and API endpoints from existing files.
+- When importing another file, use its exact manifest path.
+- Do not assume files exist outside the manifest.
+- Do not invent functions, components, or exports that conflict
+  with previously generated files.
 - Write usable source code, not pseudocode.
 - Do not generate unrelated files.
 - Do not include Markdown code fences.
@@ -229,9 +236,18 @@ Return exactly one JSON object:
 Return valid JSON only.
 """
 
+    manifest_context = [
+        {
+            "path": item.path,
+            "purpose": item.purpose,
+        }
+        for item in manifest_files
+    ]
+
     user_prompt = f"""
 ORIGINAL APPLICATION REQUIREMENTS:
 {project_idea}
+
 APPROVED TECHNOLOGY STACK:
 {_serialize(technology_plan)}
 
@@ -247,12 +263,15 @@ APPROVED BACKEND DESIGN:
 TESTING PLAN:
 {_serialize(testing_proposal)}
 
+COMPLETE PROJECT FILE MANIFEST:
+{json.dumps(manifest_context, indent=2)}
+
+PREVIOUSLY GENERATED FILES (ACTUAL CONTENTS):
+{json.dumps(existing_files, indent=2)}
+
 FILE TO GENERATE:
 Path: {manifest_item.path}
 Purpose: {manifest_item.purpose}
-
-ALREADY GENERATED FILE PATHS:
-{json.dumps(existing_paths, indent=2)}
 
 Generate only the requested file.
 
@@ -262,6 +281,8 @@ The returned path must exactly match:
 Follow the approved technology stack exactly.
 Do not replace the selected frameworks, programming languages,
 or database technologies.
+
+Ensure this file is compatible with the previously generated files.
 Return the complete file content.
 """
 
@@ -293,6 +314,7 @@ Return the complete file content.
         )
 
     return generated_file
+
 
 
 def _parse_generated_files(response):
@@ -359,8 +381,8 @@ def generate_project_files(
         technology_plan=technology_plan,
     )
 
-    
-    existing_paths = set()
+    # existing_paths = set()
+    existing_files = {}
     generated_files = []
 
     total_files = len(manifest.files)
@@ -374,17 +396,16 @@ def generate_project_files(
         manifest.files,
         start=1,
     ):
-
         path = manifest_item.path
 
         print(
             f"\nGenerating file {index}/{total_files}: {path}"
         )
 
-        if path in existing_paths:
-            raise ValueError(
-                f"Duplicate path in manifest: {path}"
-            )
+        # if path in existing_paths:
+        #     raise ValueError(
+        #         f"Duplicate path in manifest: {path}"
+        #     )
 
         generated_file = _generate_single_file(
             manifest_item=manifest_item,
@@ -394,17 +415,48 @@ def generate_project_files(
             backend_proposal=backend_proposal,
             testing_proposal=testing_proposal,
             technology_plan=technology_plan,
-            existing_paths=sorted(existing_paths),
+            manifest_files=manifest.files,
+            existing_files=existing_files,
         )
 
-        existing_paths.add(generated_file.path)
+        # existing_paths.add(generated_file.path)
+        # generated_files.append(generated_file)
+        # existing_files.append({
+        #     "path": generated_file.path,
+        #     "content": generated_file.content,
+        # })
         generated_files.append(generated_file)
+        existing_files[generated_file.path] = generated_file.content
 
         print(f"[Code Generation] Completed: {path}")
+    expected_paths = {
+        item.path for item in manifest.files
+    }
+
+    generated_paths = [
+        item.path for item in generated_files
+    ]
+
+    if len(generated_paths) != len(set(generated_paths)):
+        raise ValueError(
+            "Code generation returned duplicate file paths."
+        )
+
+    generated_path_set = set(generated_paths)
+
+    missing_paths = expected_paths - generated_path_set
+    unexpected_paths = generated_path_set - expected_paths
+
+    if missing_paths or unexpected_paths:
+        raise ValueError(
+            "Generated project does not match its manifest. "
+            f"Missing files: {sorted(missing_paths)}. "
+            f"Unexpected files: {sorted(unexpected_paths)}."
+        )
 
     print(
         f"\n[Code Generation] Successfully generated "
-        f"{len(generated_files)} files."
+        f"and verified all {len(generated_files)} files."
     )
 
     return CodeGenerationOutput(files=generated_files)

@@ -14,83 +14,77 @@ def run_orchestrator() -> None:
 
     # Define the application idea directly here.
     project_idea = """
-    Build a simple **Client-Server Calculator Application**.
+## 14. Live Grocery Pricing and Quantity-Based Cost Calculation
 
-### Project Objective
-Create a web-based calculator where users enter two numbers, select an arithmetic operation, and receive the calculated result from a Python backend server.
+Add live or recently retrieved online grocery pricing to the application.
 
-### Technology Preferences
-- Frontend: React with TypeScript
-- Backend: Python with FastAPI
-- Communication: REST API using HTTP POST requests
-- Styling: CSS
-- No database required.
+### Product Pricing
+- Retrieve product prices from the selected external grocery API or authorized retailer API.
+- Display the price, currency, retailer/source and package size whenever available.
+- Display the last price retrieval or update timestamp.
+- Clearly distinguish live prices from cached or manually entered prices.
+- Never invent prices or display hardcoded sample prices as real online prices.
 
-### Frontend Requirements
-1. Create a clean, responsive calculator interface.
-2. Provide two input fields for entering numbers.
-3. Provide operation buttons for:
-   - Addition (+)
-   - Subtraction (-)
-   - Multiplication (×)
-   - Division (÷)
-4. Include a Calculate action.
-5. Display the calculated result received from the backend.
-6. Display meaningful error messages for invalid inputs.
-7. Show a loading state while waiting for the server response.
+### Quantity-Based Price Calculation
+
+Allow users to select the quantity they want to purchase.
+
+Examples:
+- 1 kg rice
+- 2 kg rice
+- 500 g sugar
+- 2 litres milk
+- 12 eggs
+
+Calculate the estimated cost using the product's actual package price and package quantity.
+
+Formula:
+
+Estimated Cost = (Selected Quantity / Package Quantity) × Package Price
+
+Requirements:
+- Support compatible units such as g/kg and ml/litre.
+- Handle products sold in fixed packages, such as packets, bottles and egg trays.
+- For indivisible packages, calculate the required number of packages using appropriate rounding.
+- Do not assume that different products have interchangeable measurement units.
+- Display an error or request clarification if the product's package size or unit is unavailable.
+
+### Shopping Cart Price Summary
+
+For every cart item, display:
+- Product name
+- Selected quantity
+- Unit
+- Online package price
+- Estimated item cost
+- Retailer/source
+- Price last updated timestamp
+
+Display:
+- Estimated subtotal for all cart items.
+- A clear indication when some prices are unavailable.
+- A warning that online prices may change before purchase.
 
 ### Backend Requirements
-1. Create a FastAPI server.
-2. Implement a POST endpoint `/api/calculate`.
-3. Accept two numbers and an arithmetic operation in JSON format.
-4. Perform the requested calculation on the server.
-5. Return the result in JSON format.
-6. Handle division by zero.
-7. Validate input values and return appropriate HTTP error responses.
 
-### API Contract
+Create suitable price calculation and normalization services.
 
-**Request:**
-```json
-{
-  "num1": 20,
-  "num2": 10,
-  "operation": "add"
-}
-```
+The backend must calculate prices using validated product and package information rather than trusting totals submitted by the frontend.
 
-**Successful response:**
-```json
-{
-  "success": true,
-  "result": 30,
-  "message": "Calculation successful"
-}
-```
+Add appropriate tests for:
+- Kilogram to gram conversion.
+- Litre to millilitre conversion.
+- Multiple package calculations.
+- Fractional quantities.
+- Fixed-package rounding.
+- Missing price information.
+- Missing package size.
+- Invalid or incompatible measurement units.
 
-### Testing Requirements
-1. Test all four arithmetic operations.
-2. Test division by zero.
-3. Test missing and invalid input values.
-4. Verify frontend-backend API communication.
-5. Verify the API response matches the agreed contract.
+Do not introduce payment processing or checkout functionality. These are estimates for grocery planning only.
+"""
 
-### Project Deliverables
-- Complete frontend source code.
-- Complete backend source code.
-- Backend and frontend dependency files.
-- README with installation and execution instructions.
-- Instructions to start the frontend and backend separately.
-
-### Important Constraints
-- Keep the application beginner-friendly and maintainable.
-- Do not use a database.
-- Do not add authentication or unnecessary features.
-- The backend must perform all calculations; do not calculate results directly in the frontend.
-- Generate source files and documentation only. Do not automatically execute the generated application.
-    """
-
-    print("\nProject idea:")
+    # print("\nProject idea:")
     # print(project_idea)
 
     try:
