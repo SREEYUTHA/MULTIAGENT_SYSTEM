@@ -23,3 +23,15 @@ __pycache__/
 
 # IDE
 .vscode/
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# Environment variables
+.env

@@ -96,37 +96,37 @@ Do not introduce payment processing or checkout functionality. These are estimat
 
         display_agent(
             "SHARED API CONTRACT",
-            result["api_contract"],
+            result.get("api_contract", {}),
         )
 
         display_agent(
             "INITIAL FRONTEND PROPOSAL",
-            result["frontend"],
+            result.get("frontend", {}),
         )
 
         display_agent(
             "INITIAL BACKEND PROPOSAL",
-            result["backend"],
+            result.get("backend", {}),
         )
 
         display_agent(
             "INITIAL QA REVIEW",
-            result["testing"],
+            result.get("testing", {}),
         )
 
         display_agent(
             "REVISED FRONTEND DESIGN",
-            result["revised_frontend"],
+            result.get("revised_frontend", {}),
         )
 
         display_agent(
             "REVISED BACKEND DESIGN",
-            result["revised_backend"],
+            result.get("revised_backend", {}),
         )
 
         display_agent(
             "FINAL QA REVIEW",
-            result["final_testing"],
+            result.get("final_testing", {}),
         )
 
         api_conflicts = result.get("api_conflicts", [])
@@ -175,7 +175,8 @@ Do not introduce payment processing or checkout functionality. These are estimat
             print(f"\nGenerated files ({len(generated_files)}):")
 
             for file in generated_files:
-                print(f"  - {file['path']}")
+                path = file.get("path") if isinstance(file, dict) else file
+                print(f"  - {path}")
 
             print("\nREADME.md contains setup and run instructions.")
             print("\nNote: Generated code has not been executed or tested.")

@@ -5,8 +5,11 @@ from llm_client import ask_llm
 from pydantic import ValidationError
 from schemas import TestingProposal
 
-
-
+from llm_client import (
+    ask_llm,
+    TESTING_MODEL,
+    TESTING_FALLBACK_MODEL,
+)
 
 TESTING_SYSTEM_PROMPT = """
 You are an independent Senior QA Engineer in a multi-agent
@@ -179,7 +182,12 @@ def _parse_json(response: str) -> dict:
 def _ask_testing_agent(user_prompt: str) -> dict:
     """Request JSON and retry once if the response is invalid."""
 
-    response = ask_llm(TESTING_SYSTEM_PROMPT, user_prompt)
+    response = ask_llm(
+        TESTING_SYSTEM_PROMPT,
+        user_prompt,
+        model=TESTING_MODEL,
+        fallback_model=TESTING_FALLBACK_MODEL,
+    )
 
     try:
         return _parse_json(response)
@@ -231,6 +239,8 @@ Previous invalid response:
         retry_response = ask_llm(
             TESTING_SYSTEM_PROMPT,
             repair_prompt,
+            model=TESTING_MODEL,
+            fallback_model=TESTING_FALLBACK_MODEL,
         )
 
         try:

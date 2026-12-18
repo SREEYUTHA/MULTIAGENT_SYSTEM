@@ -1,6 +1,9 @@
 
 from typing import TypedDict, Any
 
+# Maximum number of proposal revision attempts.
+MAX_REVISION_ATTEMPTS = 3
+
 from langgraph.graph import StateGraph, START, END
 
 from frontend_agent import propose_frontend, review_frontend
@@ -34,6 +37,9 @@ class TeamState(TypedDict, total=False):
     revised_backend: dict[str, Any]
     final_testing: dict[str, Any]
 
+    revision_attempts: int
+    revision_feedback: list[str]
+
     api_conflicts: list[str]
     blockers: list[str]
     all_conflicts: list[str]
@@ -42,9 +48,6 @@ class TeamState(TypedDict, total=False):
     generated_files: list[dict[str, Any]]
     project_name: str
     generated_project_path: str
-
-    
-
     approved: bool
     outcome: str
 
@@ -150,16 +153,31 @@ def proposal_phase(state: TeamState) -> dict:
 
 
 # Node 2: Share API conflicts and revise both proposals.
+
 def revision_phase(state: TeamState) -> dict:
 
     idea = state["project_idea"]
     api_contract = state["api_contract"]
 
-    frontend = state["frontend"]
-    backend = state["backend"]
-    testing = state["testing"]
+    # Always use the latest available proposals.
+    frontend = state.get("revised_frontend") or state["frontend"]
+    backend = state.get("revised_backend") or state["backend"]
 
-    print("\n[API Validator] Checking initial proposals...")
+    # Use the latest QA feedback.
+    testing = (
+        state.get("revision_feedback")
+        or state.get("final_testing")
+        or state.get("testing")
+    )
+
+    revision_attempts = state.get("revision_attempts", 0) + 1
+
+    print(
+        f"\n[Revision] Starting revision attempt "
+        f"{revision_attempts}..."
+    )
+
+    print("\n[API Validator] Checking current proposals...")
 
     api_conflicts = validate_api_contract(
         frontend,
@@ -176,11 +194,11 @@ def revision_phase(state: TeamState) -> dict:
     print("\n[Frontend Agent] Revising proposal...")
 
     revised_frontend = review_frontend(
-    idea,
-    frontend,
-    frontend_feedback,
-    api_contract,
-    state["technology_plan"],
+        idea,
+        frontend,
+        frontend_feedback,
+        api_contract,
+        state["technology_plan"],
     )
 
     backend_feedback = {
@@ -192,20 +210,15 @@ def revision_phase(state: TeamState) -> dict:
     print("\n[Backend Agent] Revising proposal...")
 
     revised_backend = review_backend(
-    idea,
-    backend,
-    backend_feedback,
-    api_contract,
-    state["technology_plan"],
+        idea,
+        backend,
+        backend_feedback,
+        api_contract,
+        state["technology_plan"],
     )
 
-    print("\n[API Contract] Regenerating contract from revised backend...")
+    print("\n[API Contract] Regenerating contract...")
 
-    revised_requirements = revised_backend["endpoints"]
-
-    # final_api_contract = SharedAPIContract(
-    #     requirements=revised_requirements
-    # ).model_dump()
     final_api_contract = build_shared_api_contract(
         revised_backend["endpoints"]
     )
@@ -223,7 +236,9 @@ def revision_phase(state: TeamState) -> dict:
         "revised_backend": revised_backend,
         "api_contract": final_api_contract,
         "api_conflicts": revised_api_conflicts,
+        "revision_attempts": revision_attempts,
     }
+
 
 
 # Node 3: QA reviews the revised designs.
